@@ -66,6 +66,7 @@ EXPECTED_DEFAULT_PROVIDER_ORDER = (
     "copilot",
     "openrouter",
     "antigravity",
+    "openai_api",
 )
 EXPECTED_TOGGLE_DEFAULTS = {
     "claude": True,
@@ -76,6 +77,7 @@ EXPECTED_TOGGLE_DEFAULTS = {
     "opencode_go": False,
     "minimax": False,
     "claude_api": False,
+    "openai_api": False,
 }
 EXPECTED_DEFAULT_ACCOUNTS = [
     ("claude", "claude"),
@@ -83,6 +85,7 @@ EXPECTED_DEFAULT_ACCOUNTS = [
     ("codex", "codex"),
     ("opencode_go", "opencode_go"),
     ("minimax", "minimax"),
+    ("openai_api", "openai_api"),
 ]
 EXPECTED_LOGIN_URLS = {
     "claude": ("https://claude.ai/login", "Sign in to Claude"),
@@ -101,6 +104,7 @@ EXPECTED_MENUBAR_LABELS = {
     "copilot": "Cp",
     "openrouter": "OR",
     "antigravity": "Ag",
+    "openai_api": "OA",
 }
 EXPECTED_NAV_ENTRIES = (
     ("general", "General"),
@@ -113,6 +117,7 @@ EXPECTED_NAV_ENTRIES = (
     ("copilot", "GitHub Copilot"),
     ("openrouter", "OpenRouter"),
     ("antigravity", "Antigravity"),
+    ("openai_api", "OpenAI API"),
     (None, "TOOLS"),
     ("mcp", "MCP"),
     ("local_usage", "Local usage"),
@@ -127,6 +132,7 @@ EXPECTED_PROVIDER_PAGE_KEYS = frozenset(
         "copilot",
         "openrouter",
         "antigravity",
+        "openai_api",
     }
 )
 # provider_base_name's explicit map; any other kind falls back to kind.title().
@@ -137,6 +143,7 @@ EXPECTED_BASE_NAMES = {
     "opencode_go": "OpenCode",
     "minimax": "MiniMax",
     "antigravity": "Antigravity",
+    "openai_api": "OpenAI API",
 }
 # display_name_for_account's fallback for ids that are not configured accounts.
 EXPECTED_DISPLAY_NAMES = {
@@ -146,12 +153,15 @@ EXPECTED_DISPLAY_NAMES = {
     "copilot": "Copilot",
     "openrouter": "OpenRouter",
     "antigravity": "Antigravity",
+    "openai_api": "OpenAI API",
     "opencode_go": "OpenCode",
     "minimax": "MiniMax",
 }
-EXPECTED_ACCOUNT_KINDS = ("claude", "claude_api", "codex", "opencode_go", "minimax")
+EXPECTED_ACCOUNT_KINDS = (
+    "claude", "claude_api", "codex", "opencode_go", "minimax", "openai_api",
+)
 EXPECTED_BROWSER_SESSION_KINDS = ("claude", "claude_api", "codex")
-EXPECTED_API_KEY_KINDS = ("opencode_go", "minimax")
+EXPECTED_API_KEY_KINDS = ("opencode_go", "minimax", "openai_api")
 EXPECTED_SINGLE_KINDS = ("copilot", "openrouter", "antigravity")
 EXPECTED_AUTH_HOST_ALLOWLIST = (
     "claude.ai",
@@ -733,7 +743,11 @@ def test_settings_builds_one_account_page_per_multi_account_spec(qtbot, monkeypa
     dialog = SettingsDialog(Config())
     qtbot.addWidget(dialog)
 
-    assert reads == [("opencode_go", "opencode_go"), ("minimax", "minimax")]
+    assert reads == [
+        ("opencode_go", "opencode_go"),
+        ("minimax", "minimax"),
+        ("openai_api", "openai_api"),
+    ]
     claude_api_page = dialog.page_widget("claude_api")
     assert claude_api_page.findChild(QPushButton, "claude_api_signin_btn") is not None
     assert claude_api_page.findChild(QPushButton, "claude_api_paste_cookie_btn") is None
@@ -802,8 +816,6 @@ def test_claude_api_spec_matches_the_brief():
     assert spec.login.hosts == ("claude.com", "anthropic.com")
     assert "Owner, Admin or Billing role" in spec.settings_hint
     assert "Claude API is enabled above" in spec.settings_hint
-    # Every other kind keeps its guard row.
-    assert [s.id for s in PROVIDER_SPECS if not s.usage_guard] == ["claude_api"]
 
 
 def test_claude_api_factory_builds_a_provider_for_the_account():

@@ -115,11 +115,11 @@ def test_settings_dialog_shows_and_saves_antigravity_options(qtbot, monkeypatch)
     assert config.antigravity.cli_path is None
     dialog.show_provider("antigravity")
     assert dialog.current_page_key() == "antigravity"
-    # The page sits after OpenRouter and before the TOOLS caption.
+    # The page sits between OpenRouter and OpenAI API.
     keys = dialog.page_keys()
     index = keys.index("antigravity")
     assert keys[index - 1] == "openrouter"
-    assert keys[index + 1] == "mcp"
+    assert keys[index + 1] == "openai_api"
 
 
 def _dialog(qtbot, monkeypatch, config=None, autodetected=None):

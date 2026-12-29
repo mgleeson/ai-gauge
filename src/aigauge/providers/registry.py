@@ -160,6 +160,12 @@ def _make_antigravity(config, account, parent):
     )
 
 
+def _make_openai_api(config, account, parent):
+    from .openai_api import OpenAIApiProvider
+
+    return OpenAIApiProvider(account_id=account.id)
+
+
 _BROWSER_SIGN_IN_HINT = (
     "Name each {name} subscription here. All accounts appear when "
     "{name} is enabled above. <b>Sign in</b> opens a "
@@ -347,6 +353,30 @@ _DECLARED_SPECS: tuple[ProviderSpec, ...] = (
         default_enabled=False,
         default_order=7,
         make=_make_antigravity,
+    ),
+    ProviderSpec(
+        id="openai_api",
+        display_name="OpenAI API",
+        settings_label="OpenAI API",
+        short_label="OA",
+        auth="api_key",
+        multi_account=True,
+        default_enabled=False,
+        default_order=8,
+        make=_make_openai_api,
+        usage_url="https://platform.openai.com/usage",
+        settings_hint=(
+            "Add one account per OpenAI API organization. Paste a dedicated "
+            "organization Admin API key with Usage API read access from "
+            "<a style='color:#60a5fa;' "
+            "href='https://platform.openai.com/settings/organization/admin-keys'>"
+            "OpenAI Admin API keys</a>. The key is stored in your system "
+            "keychain. Each tile shows reported spend for today and this "
+            "month in UTC."
+        ),
+        api_key_entry="openai-api-admin-key-{account_id}",
+        api_key_placeholder="Organization Admin API key",
+        usage_guard=False,
     ),
 )
 

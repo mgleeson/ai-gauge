@@ -719,6 +719,9 @@ class App(QObject):
             if snap.status == SnapshotStatus.ERROR:
                 lines.append(f"{display_name}: error")
                 continue
+            if account_family(name) == "openai_api":
+                lines.extend(f"{display_name} {metric.label}" for metric in snap.metrics)
+                continue
             for m in snap.metrics:
                 if m.percent_used is None:
                     continue

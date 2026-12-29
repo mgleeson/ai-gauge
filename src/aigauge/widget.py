@@ -2497,6 +2497,18 @@ class UsageWidget(QWidget):
                 "API key required." if is_api_key else "Sign in required."
             )
             kind = "auth"
+        elif _provider_family(provider) == "openai_api" and snapshot.metrics:
+            text = f"{display} {snapshot.metrics[0].label}"
+            tooltip = "\n".join(metric.label for metric in snapshot.metrics)
+            if snapshot.status == SnapshotStatus.ERROR:
+                text += " stale"
+                tooltip = f"{snapshot.error or 'Refresh failed.'}\n\n{tooltip}"
+                kind = "error"
+            else:
+                note = snapshot.metrics[0].note
+                if note:
+                    tooltip += f"\n\n{note}"
+                kind = "ok"
         elif snapshot.status == SnapshotStatus.ERROR:
             metric = next(
                 (m for m in snapshot.metrics if m.label.lower() == "session"),

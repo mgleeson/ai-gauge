@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- An optional OpenAI API tile shows today's and month-to-date organization spend in USD.
+
 ## 0.8.10 - 2026-12-23
 
 ### Fixed

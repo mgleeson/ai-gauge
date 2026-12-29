@@ -609,11 +609,6 @@ class _BrowserAccountRow(QWidget):
         )
         self.name_edit.setMinimumWidth(120)
 
-        colors = QPushButton("Colors…")
-        colors.setFixedWidth(68)
-        colors.setToolTip("Set gauge color thresholds for this account.")
-        colors.clicked.connect(self._edit_colors)
-
         remove = QPushButton("Remove")
         remove.setFixedWidth(72)
         remove.setVisible(removable)
@@ -656,7 +651,12 @@ class _BrowserAccountRow(QWidget):
                 lambda: self.clear_sign_in_clicked.emit(self.account_id)
             )
             account_actions.addWidget(clear)
-        account_actions.addWidget(colors)
+        if account.kind != "openai_api":
+            colors = QPushButton("Colors…")
+            colors.setFixedWidth(68)
+            colors.setToolTip("Set gauge color thresholds for this account.")
+            colors.clicked.connect(self._edit_colors)
+            account_actions.addWidget(colors)
         account_actions.addWidget(remove)
 
         self.fable_cb: QCheckBox | None = None
@@ -710,7 +710,7 @@ class _BrowserAccountRow(QWidget):
                 else spec.api_key_placeholder
             )
             self.api_key_edit.setToolTip(
-                f"{spec.display_name} API key for this subscription. The key "
+                f"{spec.display_name} API key for this account. The key "
                 "is stored in the system keychain."
             )
             key_row = QHBoxLayout()
