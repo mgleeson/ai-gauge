@@ -163,7 +163,9 @@ def _make_antigravity(config, account, parent):
 def _make_openai_api(config, account, parent):
     from .openai_api import OpenAIApiProvider
 
-    return OpenAIApiProvider(account_id=account.id)
+    return OpenAIApiProvider(
+        account_id=account.id, monthly_budget_cents=account.openai_monthly_budget_cents
+    )
 
 
 _BROWSER_SIGN_IN_HINT = (
@@ -372,7 +374,8 @@ _DECLARED_SPECS: tuple[ProviderSpec, ...] = (
             "href='https://platform.openai.com/settings/organization/admin-keys'>"
             "OpenAI Admin API keys</a>. The key is stored in your system "
             "keychain. Each tile shows reported spend for today and this "
-            "month in UTC."
+            "month in UTC. The monthly bar uses OpenAI's organization limit "
+            "or your fallback budget."
         ),
         api_key_entry="openai-api-admin-key-{account_id}",
         api_key_placeholder="Organization Admin API key",

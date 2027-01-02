@@ -87,7 +87,12 @@ On first launch the widget appears with enabled provider tiles. Claude and Codex
 with Usage API read access. The key is saved in the system credential store.
 Use **Add another** for a second organization with its own key. Each tile shows
 the organization's reported spend for today and month to date in USD, using UTC.
-Compare these figures with the same organization and dates in **Analytics → Spend**.
+The monthly bar uses the organization's configured hard spend limit when
+available. You can set a **Fallback monthly budget** in AI Gauge and customize
+the bar's thresholds and colors with **Colors…**. The fallback applies when
+there is no configured hard limit or when the limit lookup fails. An Admin key
+that can read costs may need additional read permission to see the organization
+limit. Compare totals with the same organization and dates in **Analytics → Spend**.
 Recent costs can take time to appear.
 
 | Provider           | Setup                                                                                                                                                                                                                                                                                                                                                                                                                                       |

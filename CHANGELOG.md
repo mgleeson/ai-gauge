@@ -4,7 +4,8 @@
 
 ### Added
 
-- An optional OpenAI API tile shows today's and month-to-date organization spend in USD.
+- An optional OpenAI API tile shows today's and month-to-date organization spend in USD,
+  with a monthly bar based on the OpenAI limit or a manual budget.
 
 ## 0.8.10 - 2026-12-23
 

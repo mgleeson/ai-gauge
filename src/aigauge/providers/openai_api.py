@@ -11,13 +11,19 @@ from ..models import SnapshotStatus, UsageMetric, UsageSnapshot
 from .base import Provider
 
 OPENAI_COSTS_URL = "https://api.openai.com/v1/organization/costs"
+OPENAI_SPEND_LIMIT_URL = "https://api.openai.com/v1/organization/spend_limit"
 _MAX_PAGES = 4
 _REPORTING_NOTE = "OpenAI reports spend in UTC. Recent costs can take time to appear."
+_LIMIT_UNAVAILABLE = "Organization limit unavailable"
 
 
 class _CostsHTTPError(Exception):
     def __init__(self, status: int):
         self.status = status
+
+
+def _headers(key: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {key}", "Accept": "application/json"}
 
 
 def _read_costs(key: str, now: datetime) -> tuple[Decimal, Decimal]:
@@ -33,7 +39,7 @@ def _read_costs(key: str, now: datetime) -> tuple[Decimal, Decimal]:
     }
     if end > month_start:
         params["end_time"] = end
-    headers = {"Authorization": f"Bearer {key}", "Accept": "application/json"}
+    headers = _headers(key)
 
     today = month = Decimal(0)
     seen_buckets: set[int] = set()
@@ -86,17 +92,87 @@ def _read_costs(key: str, now: datetime) -> tuple[Decimal, Decimal]:
     raise ValueError("Incomplete costs report")
 
 
+def _read_spend_limit(key: str) -> int | None:
+    """Return a configured limit in cents. Raise if its status is unknown."""
+    response = requests.get(
+        OPENAI_SPEND_LIMIT_URL, headers=_headers(key), timeout=10,
+        allow_redirects=False,
+    )
+    if response.status_code == 404:
+        payload = response.json()
+        error = payload.get("error") if isinstance(payload, dict) else None
+        message = error.get("message") if isinstance(error, dict) else None
+        if isinstance(message, str) and (
+            message.strip().rstrip(".").casefold()
+            == "no organization spend limit is configured"
+        ):
+            return None
+    if response.status_code != 200:
+        raise ValueError("Could not read the organization limit")
+
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise ValueError("Unexpected organization limit response")
+    cents = payload.get("threshold_amount")
+    if (
+        payload.get("object") != "organization.spend_limit"
+        or payload.get("currency") != "USD"
+        or payload.get("interval") != "month"
+        or type(cents) is not int
+        or not 0 < cents <= 2**63 - 1
+    ):
+        raise ValueError("Unexpected organization limit response")
+    return cents
+
+
 def _format_usd(value: Decimal) -> str:
     rounded = value.quantize(Decimal("0.01"))
     return f"-${abs(rounded):,.2f}" if rounded < 0 else f"${abs(rounded):,.2f}"
+
+
+def _spend_metrics(
+    today: Decimal,
+    month: Decimal,
+    organization_limit: int | None,
+    manual_budget: int,
+    *,
+    limit_unavailable: bool,
+) -> list[UsageMetric]:
+    note = _REPORTING_NOTE
+    if limit_unavailable:
+        note += f"\n{_LIMIT_UNAVAILABLE}."
+    monthly = UsageMetric(
+        label=f"Month to date {_format_usd(month)}", note=note, guard_eligible=False,
+    )
+    scale_cents = organization_limit or manual_budget
+    metrics = [
+        UsageMetric(
+            label=f"Today {_format_usd(today)}", note=_REPORTING_NOTE, guard_eligible=False,
+        ),
+        monthly,
+    ]
+    if scale_cents:
+        scale = Decimal(scale_cents) / 100
+        monthly.label += f" / {_format_usd(scale)}"
+        monthly.percent_used = float(max(Decimal(0), month / scale * 100))
+        if not organization_limit:
+            monthly.note += "\nManual budget is a display reference."
+        metrics.append(UsageMetric(
+            label="OpenAI limit" if organization_limit else "Manual budget",
+            note=monthly.note, guard_eligible=False, in_header=True,
+        ))
+        if limit_unavailable:
+            metrics.append(UsageMetric(label=_LIMIT_UNAVAILABLE, guard_eligible=False))
+    return metrics
 
 
 class OpenAIApiProvider(Provider):
     name = "openai_api"
     display_name = "OpenAI API"
 
-    def __init__(self, account_id: str = "openai_api"):
+    def __init__(self, account_id: str = "openai_api", monthly_budget_cents: int = 0):
         self._account_id = account_id
+        self._monthly_budget_cents = monthly_budget_cents
 
     def _failure(self, status: SnapshotStatus, message: str) -> UsageSnapshot:
         return UsageSnapshot(provider=self._account_id, status=status, error=message)
@@ -113,10 +189,6 @@ class OpenAIApiProvider(Provider):
         def work() -> UsageSnapshot:
             try:
                 today, month = _read_costs(key, datetime.now(timezone.utc))
-                labels = (
-                    f"Today {_format_usd(today)}",
-                    f"Month to date {_format_usd(month)}",
-                )
             except _CostsHTTPError as exc:
                 if exc.status in (401, 403):
                     return self._failure(
@@ -139,13 +211,26 @@ class OpenAIApiProvider(Provider):
                 )
             except requests.RequestException:
                 return self._failure(SnapshotStatus.ERROR, "Could not reach the OpenAI Costs API.")
+
+            organization_limit = None
+            limit_unavailable = False
+            try:
+                organization_limit = _read_spend_limit(key)
+            except (ValueError, requests.RequestException):
+                limit_unavailable = True
+            try:
+                metrics = _spend_metrics(
+                    today, month, organization_limit, self._monthly_budget_cents,
+                    limit_unavailable=limit_unavailable,
+                )
+            except DecimalException:
+                return self._failure(
+                    SnapshotStatus.ERROR, "OpenAI returned an invalid cost or limit amount."
+                )
             return UsageSnapshot(
                 provider=self._account_id,
                 status=SnapshotStatus.OK,
-                metrics=[
-                    UsageMetric(label=label, note=_REPORTING_NOTE, guard_eligible=False)
-                    for label in labels
-                ],
+                metrics=metrics,
             )
 
         self._run_async(work, on_done)

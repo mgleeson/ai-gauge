@@ -38,6 +38,7 @@ WINDOW_COLLAPSED_MIN_HEIGHT = 32
 # narrower than the expanded panel's floor — a single-provider user should not
 # be stuck with a mostly-empty 340px strip (issue #7).
 WINDOW_COLLAPSED_MIN_WIDTH = 150
+OPENAI_MONTHLY_BUDGET_MAX_CENTS = 100_000_000_000
 
 SnapCorner = Literal["top_left", "top_right", "bottom_left", "bottom_right"]
 
@@ -161,6 +162,10 @@ class BrowserAccount(BaseModel):
     # only to that region's host. Only MiniMax accounts read this; it is inert
     # on other kinds.
     region: Literal["international", "china"] = "international"
+    # Only used by OpenAI API accounts. Zero means no manual budget.
+    openai_monthly_budget_cents: int = Field(
+        default=0, ge=0, le=OPENAI_MONTHLY_BUDGET_MAX_CENTS
+    )
 
 
 class CopilotConfig(BaseModel):

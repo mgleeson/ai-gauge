@@ -57,6 +57,7 @@ from .config import (
     ColorThresholds,
     Config,
     DEFAULT_PROVIDER_ORDER,
+    OPENAI_MONTHLY_BUDGET_MAX_CENTS,
     account_display_name,
     app_data_dir,
     browser_accounts,
@@ -607,6 +608,8 @@ class _BrowserAccountRow(QWidget):
             if account.id in account_kinds()
             else "Account name"
         )
+        if account.kind == "openai_api":
+            self.name_edit.setPlaceholderText("Tile name (optional)")
         self.name_edit.setMinimumWidth(120)
 
         remove = QPushButton("Remove")
@@ -651,12 +654,11 @@ class _BrowserAccountRow(QWidget):
                 lambda: self.clear_sign_in_clicked.emit(self.account_id)
             )
             account_actions.addWidget(clear)
-        if account.kind != "openai_api":
-            colors = QPushButton("Colors…")
-            colors.setFixedWidth(68)
-            colors.setToolTip("Set gauge color thresholds for this account.")
-            colors.clicked.connect(self._edit_colors)
-            account_actions.addWidget(colors)
+        colors = QPushButton("Colors…")
+        colors.setFixedWidth(68)
+        colors.setToolTip("Set gauge color thresholds for this account.")
+        colors.clicked.connect(self._edit_colors)
+        account_actions.addWidget(colors)
         account_actions.addWidget(remove)
 
         self.fable_cb: QCheckBox | None = None
@@ -727,6 +729,25 @@ class _BrowserAccountRow(QWidget):
             key_row.addWidget(self.clear_api_key_cb)
             layout.addLayout(key_row)
 
+        self.monthly_budget_spin: QDoubleSpinBox | None = None
+        if account.kind == "openai_api":
+            budget = QDoubleSpinBox()
+            self.monthly_budget_spin = budget
+            budget.setObjectName(f"{account.id}_monthly_budget")
+            budget.setDecimals(2)
+            budget.setRange(0, OPENAI_MONTHLY_BUDGET_MAX_CENTS / 100)
+            budget.setPrefix("$")
+            budget.setSpecialValueText("None")
+            budget.setValue(account.openai_monthly_budget_cents / 100)
+            budget.setToolTip("Use this monthly budget when the OpenAI limit is unset or unavailable.")
+            budget_label = QLabel("Fallback monthly budget:")
+            budget_label.setBuddy(budget)
+            budget_row = QHBoxLayout()
+            budget_row.setContentsMargins(0, 0, 0, 0)
+            budget_row.addWidget(budget_label)
+            budget_row.addWidget(budget, 1)
+            layout.addLayout(budget_row)
+
     def _edit_colors(self) -> None:
         dialog = _ColorThresholdDialog(self.colors, self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
@@ -745,6 +766,11 @@ class _BrowserAccountRow(QWidget):
                 self.region_combo.currentData()
                 if self.region_combo is not None
                 else self.region
+            ),
+            openai_monthly_budget_cents=(
+                round(self.monthly_budget_spin.value() * 100)
+                if self.monthly_budget_spin is not None
+                else 0
             ),
         )
 

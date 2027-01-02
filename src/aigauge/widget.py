@@ -2497,17 +2497,27 @@ class UsageWidget(QWidget):
                 "API key required." if is_api_key else "Sign in required."
             )
             kind = "auth"
-        elif _provider_family(provider) == "openai_api" and snapshot.metrics:
-            text = f"{display} {snapshot.metrics[0].label}"
-            tooltip = "\n".join(metric.label for metric in snapshot.metrics)
+        elif _provider_family(provider) == "openai_api" and len(snapshot.metrics) >= 2:
+            today, monthly = snapshot.metrics[:2]
+            percent = monthly.percent_used
+            value = monthly.label
+            if percent is None:
+                text = f"{display} {value}"
+            else:
+                formatted = _format_summary_percent(percent)
+                text = f"{display} {formatted}"
+                value += f" · {formatted}"
+            tooltip = f"{today.label}\n{value}"
+            source = next((metric for metric in snapshot.metrics if metric.in_header), None)
+            if source is not None:
+                tooltip += f"\n{source.label}"
+            if monthly.note:
+                tooltip += f"\n\n{monthly.note}"
             if snapshot.status == SnapshotStatus.ERROR:
                 text += " stale"
                 tooltip = f"{snapshot.error or 'Refresh failed.'}\n\n{tooltip}"
                 kind = "error"
             else:
-                note = snapshot.metrics[0].note
-                if note:
-                    tooltip += f"\n\n{note}"
                 kind = "ok"
         elif snapshot.status == SnapshotStatus.ERROR:
             metric = next(
