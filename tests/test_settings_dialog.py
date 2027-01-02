@@ -583,7 +583,7 @@ def test_usage_guard_false_hides_single_spec_pause_row(qtbot, monkeypatch):
 
 _PAGE_KEYS = [
     "general", "claude", "claude_api", "codex", "opencode_go", "minimax",
-    "copilot", "openrouter", "antigravity", "mcp", "local_usage",
+    "copilot", "openrouter", "antigravity", "openai_api", "mcp", "local_usage",
 ]
 
 
@@ -597,7 +597,7 @@ def test_settings_pages_are_listed_in_order_and_general_is_selected(qtbot):
         dialog.nav_list.item(i).text() for i in range(dialog.nav_list.count())
     ] == [
         "General", "PROVIDERS", "Claude", "Claude API", "Codex", "OpenCode",
-        "MiniMax", "GitHub Copilot", "OpenRouter", "Antigravity", "TOOLS", "MCP",
+        "MiniMax", "GitHub Copilot", "OpenRouter", "Antigravity", "OpenAI API", "TOOLS", "MCP",
         "Local usage",
     ]
 
@@ -631,16 +631,16 @@ def test_settings_caption_rows_cannot_be_selected(qtbot):
     for caption in captions:
         assert caption.flags() == Qt.ItemFlag.NoItemFlags
         assert not caption.isSelected()
-    # Arrow keys step over a caption: General -> Claude, Antigravity -> MCP.
+    # Arrow keys step over a caption: General -> Claude, OpenAI API -> MCP.
     dialog.show()
     dialog.nav_list.setFocus()
     qtbot.keyClick(dialog.nav_list, Qt.Key.Key_Down)
     assert dialog.current_page_key() == "claude"
-    dialog.show_page("antigravity")
+    dialog.show_page("openai_api")
     qtbot.keyClick(dialog.nav_list, Qt.Key.Key_Down)
     assert dialog.current_page_key() == "mcp"
     qtbot.keyClick(dialog.nav_list, Qt.Key.Key_Up)
-    assert dialog.current_page_key() == "antigravity"
+    assert dialog.current_page_key() == "openai_api"
 
 
 def test_settings_row_and_page_stay_in_sync(qtbot):
@@ -667,7 +667,7 @@ def test_show_provider_lands_on_each_provider_page(qtbot):
     dialog = SettingsDialog(Config())
     qtbot.addWidget(dialog)
 
-    for kind in ("claude", "codex", "opencode_go", "copilot", "openrouter", "antigravity"):
+    for kind in _PROVIDER_KINDS:
         dialog.show_page("general")
         dialog.show_provider(kind)
         assert dialog.current_page_key() == kind
@@ -678,7 +678,7 @@ def test_show_provider_lands_on_each_provider_page(qtbot):
 
 _PROVIDER_KINDS = [
     "claude", "claude_api", "codex", "opencode_go", "minimax", "copilot",
-    "openrouter", "antigravity",
+    "openrouter", "antigravity", "openai_api",
 ]
 
 
@@ -797,11 +797,11 @@ def test_sidebar_follows_saved_provider_order(qtbot):
 
     assert dialog.provider_order() == [
         "openrouter", "claude", "claude_api", "codex", "opencode_go", "minimax",
-        "copilot", "antigravity",
+        "copilot", "antigravity", "openai_api",
     ]
     assert _nav_keys(dialog) == [
         "general", None, "openrouter", "claude", "claude_api", "codex",
-        "opencode_go", "minimax", "copilot", "antigravity", None, "mcp",
+        "opencode_go", "minimax", "copilot", "antigravity", "openai_api", None, "mcp",
         "local_usage",
     ]
     assert sorted(dialog.page_keys()) == sorted(_PAGE_KEYS)
@@ -830,23 +830,25 @@ def test_move_provider_reorders_clamps_and_keeps_other_rows(qtbot):
     dialog.move_provider("antigravity", 0)
     assert dialog.provider_order() == [
         "antigravity", "claude", "claude_api", "codex", "opencode_go", "minimax",
-        "copilot", "openrouter",
+        "copilot", "openrouter", "openai_api",
     ]
     dialog.move_provider("antigravity", 99)
+    assert dialog.provider_order() == [*_PROVIDER_KINDS[:-2], "openai_api", "antigravity"]
+    dialog.move_provider("antigravity", 7)
     assert dialog.provider_order() == _PROVIDER_KINDS
     dialog.move_provider("claude", -5)
     assert dialog.provider_order() == _PROVIDER_KINDS
     dialog.move_provider("claude", 4)
     assert dialog.provider_order() == [
         "claude_api", "codex", "opencode_go", "minimax", "claude", "copilot",
-        "openrouter", "antigravity",
+        "openrouter", "antigravity", "openai_api",
     ]
     # Non-provider rows never move, and asking to move one does nothing.
     dialog.move_provider("mcp", 0)
     dialog.move_provider("general", 3)
     keys = _nav_keys(dialog)
     assert keys[0] == "general" and keys[1] is None
-    assert keys[10] is None and keys[11:] == ["mcp", "local_usage"]
+    assert keys[-3] is None and keys[-2:] == ["mcp", "local_usage"]
     # The page that was shown stays shown and its row stays selected.
     assert dialog.current_page_key() == "codex"
     assert dialog.pages.currentWidget() is dialog.page_widget("codex")
@@ -861,7 +863,7 @@ def test_show_page_lands_on_the_right_page_after_a_move(qtbot):
     dialog.move_provider("claude", 7)
     assert dialog.page_keys() == [
         "general", "openrouter", "claude_api", "codex", "opencode_go", "minimax",
-        "copilot", "antigravity", "claude", "mcp", "local_usage",
+        "copilot", "antigravity", "claude", "openai_api", "mcp", "local_usage",
     ]
     for key in dialog.page_keys():
         dialog.show_page(key)
@@ -895,25 +897,25 @@ def test_drop_inside_provider_section_reorders_without_losing_rows(qtbot):
     assert event.dropAction() == Qt.DropAction.IgnoreAction
     assert dialog.provider_order() == [
         "claude_api", "codex", "opencode_go", "minimax", "copilot", "claude",
-        "openrouter", "antigravity",
+        "openrouter", "antigravity", "openai_api",
     ]
     keys = _nav_keys(dialog)
     assert sorted(k for k in keys if k in _PROVIDER_KINDS) == sorted(_PROVIDER_KINDS)
-    assert dialog.nav_list.count() == 13
+    assert dialog.nav_list.count() == 14
     assert dialog.current_page_key() == "claude"
 
     # Upper half of Codex: Antigravity lands right before it.
     _drop(dialog, "antigravity", "codex", below=False)
     assert dialog.provider_order() == [
         "claude_api", "antigravity", "codex", "opencode_go", "minimax", "copilot",
-        "claude", "openrouter",
+        "claude", "openrouter", "openai_api",
     ]
     # Dropping a row on its own edges changes nothing.
     _drop(dialog, "codex", "codex", below=True)
     _drop(dialog, "codex", "codex", below=False)
     assert dialog.provider_order() == [
         "claude_api", "antigravity", "codex", "opencode_go", "minimax", "copilot",
-        "claude", "openrouter",
+        "claude", "openrouter", "openai_api",
     ]
 
 
@@ -925,14 +927,14 @@ def test_drop_outside_provider_section_changes_nothing(qtbot):
 
     rects = [
         dialog.nav_list.visualItemRect(dialog.nav_list.item(row))
-        for row in (0, 1, 10, 11, 12)  # General, PROVIDERS, TOOLS, MCP, Local usage
+        for row in (0, 1, 11, 12, 13)  # General, PROVIDERS, TOOLS, MCP, Local usage
     ]
     for rect in rects:
         dialog.show_page("claude")
         event = _drop_at(dialog, QPointF(rect.center()))
         assert event.dropAction() == Qt.DropAction.IgnoreAction
         assert _nav_keys(dialog) == before
-        assert dialog.nav_list.count() == 13
+        assert dialog.nav_list.count() == 14
     assert dialog.nav_list.drop_position(QPoint(5, 5000)) is None
 
 
@@ -975,7 +977,7 @@ def test_alt_arrows_move_the_current_provider_row(qtbot):
         qtbot.keyClick(dialog.nav_list, Qt.Key.Key_Up, Qt.KeyboardModifier.AltModifier)
     assert dialog.provider_order() == [
         "codex", "claude", "claude_api", "opencode_go", "minimax", "copilot",
-        "openrouter", "antigravity",
+        "openrouter", "antigravity", "openai_api",
     ]
     assert dialog.current_page_key() == "codex"
 
@@ -1015,7 +1017,7 @@ def test_apply_to_writes_the_provider_order(qtbot):
     dialog.apply_to(config)
     assert config.provider_order == [
         "antigravity", "claude", "claude_api", "codex", "opencode_go", "minimax",
-        "copilot", "openrouter",
+        "copilot", "openrouter", "openai_api",
     ]
 
     dialog.move_provider("antigravity", 7)

@@ -38,6 +38,7 @@ WINDOW_COLLAPSED_MIN_HEIGHT = 32
 # narrower than the expanded panel's floor — a single-provider user should not
 # be stuck with a mostly-empty 340px strip (issue #7).
 WINDOW_COLLAPSED_MIN_WIDTH = 150
+OPENAI_MONTHLY_BUDGET_MAX_CENTS = 100_000_000_000
 
 SnapCorner = Literal["top_left", "top_right", "bottom_left", "bottom_right"]
 
@@ -128,6 +129,7 @@ class ProviderToggles(BaseModel):
     opencode_go: bool = False
     minimax: bool = False
     claude_api: bool = False
+    openai_api: bool = False
 
 
 class ColorThresholds(BaseModel):
@@ -160,6 +162,10 @@ class BrowserAccount(BaseModel):
     # only to that region's host. Only MiniMax accounts read this; it is inert
     # on other kinds.
     region: Literal["international", "china"] = "international"
+    # Only used by OpenAI API accounts. Zero means no manual budget.
+    openai_monthly_budget_cents: int = Field(
+        default=0, ge=0, le=OPENAI_MONTHLY_BUDGET_MAX_CENTS
+    )
 
 
 class CopilotConfig(BaseModel):
@@ -234,7 +240,7 @@ class Config(BaseModel):
             BrowserAccount(id=kind, kind=kind) for kind in account_kinds()
         ]
     )
-    browser_accounts_version: int = 4
+    browser_accounts_version: int = 5
     copilot: CopilotConfig = Field(default_factory=CopilotConfig)
     openrouter: OpenRouterConfig = Field(default_factory=OpenRouterConfig)
     antigravity: AntigravityConfig = Field(default_factory=AntigravityConfig)
@@ -362,6 +368,13 @@ class Config(BaseModel):
                     }
                 )
             data["browser_accounts_version"] = 4
+        if accounts_version < 5:
+            accounts = data.get("browser_accounts")
+            if isinstance(accounts, list) and not any(
+                item.get("kind") == "openai_api" for item in accounts
+            ):
+                accounts.append({"id": "openai_api", "kind": "openai_api"})
+            data["browser_accounts_version"] = 5
         window = data.get("window")
         if isinstance(window, dict):
             width = window.get("width")

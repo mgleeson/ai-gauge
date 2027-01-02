@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- An optional OpenAI API tile shows today's and month-to-date organization spend in USD,
+  with a monthly bar based on the OpenAI limit or a manual budget.
+
 ### Fixed
 
 - Claude refreshes now open Usage through the account menu. Claude's weekly reading is retained when the current plan omits the Session row, and a Usage heading without rendered rows is not reported as zero.

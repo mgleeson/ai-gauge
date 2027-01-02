@@ -92,7 +92,11 @@ class HistoryStore:
         seen_keys: set[str] = set()
 
         for metric in snapshot.metrics:
-            if metric.percent_used is None or metric.resets_at is None:
+            if (
+                not metric.track_history
+                or metric.percent_used is None
+                or metric.resets_at is None
+            ):
                 continue
             key = _state_key(snapshot.provider, metric.label)
             seen_keys.add(key)

@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" />
 </p>
 
-AI Gauge is a compact desktop monitor for **Claude.ai**, the **Claude API**
+AI Gauge is a compact desktop monitor for **OpenAI API** spend, **Claude.ai**, the **Claude API**
 credit included with Max and Team plans, **ChatGPT Codex**, **MiniMax Coding
 Plan**, **OpenCode Go**, **GitHub Copilot**, **OpenRouter**, and **Antigravity**
 (through Google's local `agy` CLI). It shows usage limits, reset times,
@@ -81,6 +81,23 @@ python3 -m venv .venv
 On first launch the widget appears with enabled provider tiles. Claude and Codex use a **Sign in** or **Paste cookie** flow; OpenCode Go, GitHub Copilot, and OpenRouter are configured from Settings with API credentials. MiniMax Coding Plan is also configured with an API key, and is off by default. Claude API, off by default, uses its own **Sign in** to the Claude Console. Antigravity, also off by default, runs the local `agy` CLI and needs no credentials in AI Gauge. Open Settings to disable providers you don't use or to add more Claude, Claude API, Codex, MiniMax, or OpenCode Go accounts.
 
 ## First-time setup per provider
+
+**OpenAI API:** Enable **Settings → OpenAI API** and enter a dedicated
+[organization Admin API key](https://platform.openai.com/settings/organization/admin-keys)
+with **Usage API → Read** for spend totals and **Organization Administration
+→ Read** for the organization's hard spend limit. The key is saved in the
+system credential store.
+Use **Add another** for a second organization with its own key. Each tile shows
+the organization's reported spend for today and month to date in USD, using UTC.
+The monthly bar uses the organization's configured hard spend limit when
+available. You can set a **Fallback monthly budget** in AI Gauge and customize
+the bar's thresholds and colors with **Colors…**. The marker shows how much
+of the UTC calendar month has elapsed, and the countdown shows time until
+the next UTC month. The fallback applies when
+there is no configured hard limit or when the limit lookup fails. If the tile
+says **Limit access denied**, check **Organization Administration → Read**
+on the Admin key. Compare totals with the same organization and dates in **Analytics → Spend**.
+Recent costs can take time to appear.
 
 | Provider           | Setup                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

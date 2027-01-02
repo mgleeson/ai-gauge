@@ -26,6 +26,8 @@ class UsageMetric:
     guard_eligible: bool = True
     # Shown as the tile header's right-side text instead of as a row.
     in_header: bool = False
+    # Display labels containing changing dollar amounts are unsuitable as history keys.
+    track_history: bool = True
 
 
 @dataclass

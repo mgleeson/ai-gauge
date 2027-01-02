@@ -176,11 +176,15 @@ def _claude_limit_hit_tooltip(snapshot: UsageSnapshot) -> str:
     return "\n".join(lines)
 
 
+def _time_until(dt: datetime) -> timedelta:
+    now = datetime.now(dt.tzinfo) if dt.tzinfo is not None else datetime.now()
+    return dt - now
+
+
 def _format_relative(dt: datetime | None) -> str:
     if dt is None:
         return ""
-    delta = dt - datetime.now()
-    secs = int(delta.total_seconds())
+    secs = int(_time_until(dt).total_seconds())
     if secs <= 0:
         return "now"
     if secs < 3600:
@@ -222,8 +226,7 @@ def _time_elapsed_percent(
 ) -> float | None:
     if resets_at is None or window is None or window.total_seconds() <= 0:
         return None
-    started = resets_at - window
-    elapsed = (datetime.now() - started).total_seconds()
+    elapsed = (window - _time_until(resets_at)).total_seconds()
     pct = elapsed / window.total_seconds() * 100.0
     return max(0.0, min(100.0, pct))
 
@@ -249,7 +252,7 @@ def _format_window_remaining(
 ) -> str | None:
     if resets_at is None or window is None or window.total_seconds() <= 0:
         return None
-    remaining = max(timedelta(0), resets_at - datetime.now())
+    remaining = max(timedelta(0), _time_until(resets_at))
     return (
         f"{_format_duration_short(remaining)} of "
         f"{_format_duration_short(window, total=True)}"
@@ -835,7 +838,7 @@ class _MetricRow(QWidget):
         if reset_label:
             self.reset.setToolTip(note or reset_label)
         elif resets_at:
-            self.reset.setToolTip(resets_at.strftime("%Y-%m-%d %H:%M"))
+            self.reset.setToolTip(resets_at.strftime("%Y-%m-%d %H:%M %Z").strip())
         elif not split_note:
             self.reset.setToolTip("")
         pace_line = _pace_tooltip_line(resets_at, window)
@@ -2497,6 +2500,30 @@ class UsageWidget(QWidget):
                 "API key required." if is_api_key else "Sign in required."
             )
             kind = "auth"
+        elif _provider_family(provider) == "openai_api" and snapshot.metrics:
+            summary = snapshot.metrics[0]
+            monthly = next((m for m in snapshot.metrics if m.percent_used is not None), None)
+            tooltip = summary.label.removeprefix(" · ")
+            if monthly is None:
+                amount = summary.label.rsplit(" · Month ", 1)[-1]
+                text = f"{display} Month to date {amount}"
+            else:
+                percent = monthly.percent_used
+                formatted = _format_summary_percent(percent)
+                text = f"{display} {formatted}"
+                tooltip += f"\n{monthly.label} · {formatted}"
+                pace = _time_elapsed_percent(monthly.resets_at, monthly.window)
+                pace_line = _pace_tooltip_line(monthly.resets_at, monthly.window)
+                if pace_line:
+                    tooltip += f"\n{pace_line}"
+            if summary.note:
+                tooltip += f"\n\n{summary.note}"
+            if snapshot.status == SnapshotStatus.ERROR:
+                text += " stale"
+                tooltip = f"{snapshot.error or 'Refresh failed.'}\n\n{tooltip}"
+                kind = "error"
+            else:
+                kind = "ok"
         elif snapshot.status == SnapshotStatus.ERROR:
             metric = next(
                 (m for m in snapshot.metrics if m.label.lower() == "session"),
