@@ -175,7 +175,6 @@ def test_openai_limit_takes_priority_and_drives_both_displays(qtbot, refresh):
 
 
 @pytest.mark.parametrize("limit_response", [
-    _response(status=403),
     _response(status=404),
     _response(status=500),
     _response({"unexpected": "body"}),
@@ -215,6 +214,30 @@ def test_missing_limit_uses_manual_budget_without_error_note(refresh):
     assert snapshot.metrics[2].label == "Manual budget"
     assert len(snapshot.metrics) == 3
     assert "Organization limit unavailable" not in snapshot.metrics[1].note
+
+
+@pytest.mark.parametrize("budget", [0, 2000])
+def test_limit_forbidden_explains_read_permission_without_hiding_costs(qtbot, refresh, budget):
+    snapshot = refresh(
+        response=_response({"data": [_bucket(TODAY, 10)], "has_more": False}),
+        limit_response=_response({"error": {"message": "private request details"}}, status=403),
+        budget=budget,
+    )
+    assert snapshot.status == SnapshotStatus.OK
+    assert snapshot.metrics[0].label == "Today $10.00"
+    assert snapshot.metrics[1].percent_used == (50 if budget else None)
+    assert "HTTP 403" in snapshot.metrics[1].note
+    assert "Set Organization Administration to Read" in snapshot.metrics[1].note
+    assert "private request details" not in snapshot.metrics[1].note
+    assert snapshot.metrics[-1].label == (
+        "Limit access denied · Organization Administration → Read"
+    )
+    widget = UsageWidget(Config())
+    qtbot.addWidget(widget)
+    widget.update_snapshot(snapshot, "OpenAI API (Work)")
+    tile = widget._tiles[snapshot.provider]
+    assert tile._rows[-1].label.text() == "Limit access denied"
+    assert tile._rows[-1].reset.text() == "Organization Administration → Read"
 
 
 def test_settings_keeps_openai_budget_and_colors_per_organization(qtbot):

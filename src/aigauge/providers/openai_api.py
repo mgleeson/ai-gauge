@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from decimal import Decimal, DecimalException
-from typing import Callable
+from typing import Callable, Literal
 
 import requests
 
@@ -15,11 +15,16 @@ OPENAI_SPEND_LIMIT_URL = "https://api.openai.com/v1/organization/spend_limit"
 _MAX_PAGES = 4
 _REPORTING_NOTE = "OpenAI reports spend in UTC. Recent costs can take time to appear."
 _LIMIT_UNAVAILABLE = "Organization limit unavailable"
+_LIMIT_READ_HINT = "Set Organization Administration to Read on the Admin API key."
 
 
 class _CostsHTTPError(Exception):
     def __init__(self, status: int):
         self.status = status
+
+
+class _SpendLimitAccessDenied(Exception):
+    pass
 
 
 def _headers(key: str) -> dict[str, str]:
@@ -98,6 +103,8 @@ def _read_spend_limit(key: str) -> int | None:
         OPENAI_SPEND_LIMIT_URL, headers=_headers(key), timeout=10,
         allow_redirects=False,
     )
+    if response.status_code == 403:
+        raise _SpendLimitAccessDenied
     if response.status_code == 404:
         payload = response.json()
         error = payload.get("error") if isinstance(payload, dict) else None
@@ -136,10 +143,12 @@ def _spend_metrics(
     organization_limit: int | None,
     manual_budget: int,
     *,
-    limit_unavailable: bool,
+    limit_issue: Literal["denied", "unavailable"] | None,
 ) -> list[UsageMetric]:
     note = _REPORTING_NOTE
-    if limit_unavailable:
+    if limit_issue == "denied":
+        note += f"\nOpenAI denied access to the organization limit (HTTP 403). {_LIMIT_READ_HINT}"
+    elif limit_issue == "unavailable":
         note += f"\n{_LIMIT_UNAVAILABLE}."
     monthly = UsageMetric(
         label=f"Month to date {_format_usd(month)}", note=note, guard_eligible=False,
@@ -161,8 +170,14 @@ def _spend_metrics(
             label="OpenAI limit" if organization_limit else "Manual budget",
             note=monthly.note, guard_eligible=False, in_header=True,
         ))
-        if limit_unavailable:
-            metrics.append(UsageMetric(label=_LIMIT_UNAVAILABLE, guard_eligible=False))
+    if limit_issue == "denied":
+        metrics.append(UsageMetric(
+            label="Limit access denied · Organization Administration → Read",
+            note=note,
+            guard_eligible=False,
+        ))
+    elif limit_issue == "unavailable" and scale_cents:
+        metrics.append(UsageMetric(label=_LIMIT_UNAVAILABLE, guard_eligible=False))
     return metrics
 
 
@@ -213,15 +228,17 @@ class OpenAIApiProvider(Provider):
                 return self._failure(SnapshotStatus.ERROR, "Could not reach the OpenAI Costs API.")
 
             organization_limit = None
-            limit_unavailable = False
+            limit_issue = None
             try:
                 organization_limit = _read_spend_limit(key)
+            except _SpendLimitAccessDenied:
+                limit_issue = "denied"
             except (ValueError, requests.RequestException):
-                limit_unavailable = True
+                limit_issue = "unavailable"
             try:
                 metrics = _spend_metrics(
                     today, month, organization_limit, self._monthly_budget_cents,
-                    limit_unavailable=limit_unavailable,
+                    limit_issue=limit_issue,
                 )
             except DecimalException:
                 return self._failure(

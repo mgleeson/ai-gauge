@@ -84,15 +84,17 @@ On first launch the widget appears with enabled provider tiles. Claude and Codex
 
 **OpenAI API:** Enable **Settings → OpenAI API** and enter a dedicated
 [organization Admin API key](https://platform.openai.com/settings/organization/admin-keys)
-with Usage API read access. The key is saved in the system credential store.
+with **Usage API → Read** for spend totals and **Organization Administration
+→ Read** for the organization's hard spend limit. The key is saved in the
+system credential store.
 Use **Add another** for a second organization with its own key. Each tile shows
 the organization's reported spend for today and month to date in USD, using UTC.
 The monthly bar uses the organization's configured hard spend limit when
 available. You can set a **Fallback monthly budget** in AI Gauge and customize
 the bar's thresholds and colors with **Colors…**. The fallback applies when
-there is no configured hard limit or when the limit lookup fails. An Admin key
-that can read costs may need additional read permission to see the organization
-limit. Compare totals with the same organization and dates in **Analytics → Spend**.
+there is no configured hard limit or when the limit lookup fails. If the tile
+says **Limit access denied**, check **Organization Administration → Read**
+on the Admin key. Compare totals with the same organization and dates in **Analytics → Spend**.
 Recent costs can take time to appear.
 
 | Provider           | Setup                                                                                                                                                                                                                                                                                                                                                                                                                                       |

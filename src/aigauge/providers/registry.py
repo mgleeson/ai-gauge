@@ -369,10 +369,12 @@ _DECLARED_SPECS: tuple[ProviderSpec, ...] = (
         usage_url="https://platform.openai.com/usage",
         settings_hint=(
             "Add one account per OpenAI API organization. Paste a dedicated "
-            "organization Admin API key with Usage API read access from "
+            "organization Admin API key from "
             "<a style='color:#60a5fa;' "
             "href='https://platform.openai.com/settings/organization/admin-keys'>"
-            "OpenAI Admin API keys</a>. The key is stored in your system "
+            "OpenAI Admin API keys</a>. Grant <b>Usage API → Read</b> for spend "
+            "totals and <b>Organization Administration → Read</b> for the "
+            "organization limit. The key is stored in your system "
             "keychain. Each tile shows reported spend for today and this "
             "month in UTC. The monthly bar uses OpenAI's organization limit "
             "or your fallback budget."
