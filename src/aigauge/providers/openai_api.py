@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from calendar import monthrange
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, DecimalException
 from typing import Callable, Literal
 
@@ -31,11 +32,17 @@ def _headers(key: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {key}", "Accept": "application/json"}
 
 
-def _read_costs(key: str, now: datetime) -> tuple[Decimal, Decimal]:
-    today_start = int(now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
-    month_start = int(
-        now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
+def _utc_month_bounds(now: datetime) -> tuple[datetime, datetime]:
+    start = now.astimezone(timezone.utc).replace(
+        day=1, hour=0, minute=0, second=0, microsecond=0
     )
+    return start, start + timedelta(days=monthrange(start.year, start.month)[1])
+
+
+def _read_costs(key: str, now: datetime) -> tuple[Decimal, Decimal]:
+    now = now.astimezone(timezone.utc)
+    today_start = int(now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+    month_start = int(_utc_month_bounds(now)[0].timestamp())
     end = int(now.timestamp())
     params: dict[str, str | int] = {
         "start_time": month_start,
@@ -143,6 +150,7 @@ def _spend_metrics(
     organization_limit: int | None,
     manual_budget: int,
     *,
+    now: datetime,
     limit_issue: Literal["denied", "unavailable"] | None,
 ) -> list[UsageMetric]:
     note = _REPORTING_NOTE
@@ -150,25 +158,32 @@ def _spend_metrics(
         note += f"\nOpenAI denied access to the organization limit (HTTP 403). {_LIMIT_READ_HINT}"
     elif limit_issue == "unavailable":
         note += f"\n{_LIMIT_UNAVAILABLE}."
-    monthly = UsageMetric(
-        label=f"Month to date {_format_usd(month)}", note=note, guard_eligible=False,
-    )
     scale_cents = organization_limit or manual_budget
-    metrics = [
-        UsageMetric(
-            label=f"Today {_format_usd(today)}", note=_REPORTING_NOTE, guard_eligible=False,
-        ),
-        monthly,
-    ]
+    source = ""
+    month_ui = _format_usd(month)
+    if organization_limit:
+        source = "Org limit"
+        note += "\nOrg limit is the hard spend limit configured in OpenAI."
+    elif manual_budget:
+        source = "Manual budget"
+        note += "\nManual budget is a display reference."
+
+    metrics = [UsageMetric(
+        label=f"{source} · Today {_format_usd(today)} · Month {month_ui}",
+        note=note,
+        guard_eligible=False,
+    )]
     if scale_cents:
         scale = Decimal(scale_cents) / 100
-        monthly.label += f" / {_format_usd(scale)}"
-        monthly.percent_used = float(max(Decimal(0), month / scale * 100))
-        if not organization_limit:
-            monthly.note += "\nManual budget is a display reference."
+        start, reset = _utc_month_bounds(now)
         metrics.append(UsageMetric(
-            label="OpenAI limit" if organization_limit else "Manual budget",
-            note=monthly.note, guard_eligible=False, in_header=True,
+            label=f"Month ({month_ui}/{_format_usd(scale)})",
+            percent_used=float(max(Decimal(0), month / scale * 100)),
+            resets_at=reset,
+            window=reset - start,
+            note=note,
+            guard_eligible=False,
+            track_history=False,
         ))
     if limit_issue == "denied":
         metrics.append(UsageMetric(
@@ -202,8 +217,9 @@ class OpenAIApiProvider(Provider):
             return
 
         def work() -> UsageSnapshot:
+            now = datetime.now(timezone.utc)
             try:
-                today, month = _read_costs(key, datetime.now(timezone.utc))
+                today, month = _read_costs(key, now)
             except _CostsHTTPError as exc:
                 if exc.status in (401, 403):
                     return self._failure(
@@ -238,7 +254,7 @@ class OpenAIApiProvider(Provider):
             try:
                 metrics = _spend_metrics(
                     today, month, organization_limit, self._monthly_budget_cents,
-                    limit_issue=limit_issue,
+                    now=now, limit_issue=limit_issue,
                 )
             except DecimalException:
                 return self._failure(

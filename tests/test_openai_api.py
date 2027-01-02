@@ -1,12 +1,15 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 import requests
 from PyQt6.QtWidgets import QProgressBar, QPushButton
 
+from aigauge import app, widget as widget_module
 from aigauge.config import BrowserAccount, Config
+from aigauge.history import HistoryStore
 from aigauge.models import SnapshotStatus
 from aigauge.providers import openai_api
 from aigauge.settings_dialog import SettingsDialog
@@ -17,6 +20,13 @@ NOW = datetime(2026, 12, 15, 0, 1, tzinfo=timezone.utc)
 MONTH = int(datetime(2026, 12, 1, tzinfo=timezone.utc).timestamp())
 TODAY = int(datetime(2026, 12, 15, tzinfo=timezone.utc).timestamp())
 NO_LIMIT = {"error": {"message": "No organization spend limit is configured."}}
+
+
+class FixedClock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        current = NOW.astimezone(tz)
+        return current if tz is not None else current.replace(tzinfo=None)
 
 
 def _bucket(start, *values):
@@ -77,11 +87,6 @@ def test_costs_sum_daily_buckets_across_pages(monkeypatch):
 
 @pytest.fixture
 def refresh(monkeypatch):
-    class FixedClock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return NOW.astimezone(tz)
-
     monkeypatch.setattr(openai_api, "datetime", FixedClock)
 
     def run(*, key="test-key", response=None, limit_response=None, budget=0):
@@ -129,17 +134,19 @@ def test_openai_spend_widget_shows_valid_zero_as_dollars(qtbot, refresh):
     qtbot.addWidget(widget)
     widget.update_snapshot(snapshot, "OpenAI API (Work)")
     tile = widget._tiles[snapshot.provider]
-    assert [row.label.text() for row in tile._rows] == [
-        "Today $0.00", "Month to date $0.00",
-    ]
+    summary, = tile._rows
+    assert summary.label.text() == ""
+    assert summary.reset.text() == "Today $0.00 · Month $0.00"
     assert all(row.bar.isHidden() for row in tile._rows)
     chip = widget._summary_chip(snapshot.provider)
     qtbot.addWidget(chip)
     assert chip.text() == "OpenAI API Month to date $0.00"
-    assert "Month to date $0.00" in chip.toolTip()
+    assert "Today $0.00 · Month $0.00" in chip.toolTip()
+    assert chip._pace_pct is None
 
 
-def test_openai_limit_takes_priority_and_drives_both_displays(qtbot, refresh):
+def test_openai_limit_takes_priority_and_drives_both_displays(qtbot, refresh, monkeypatch):
+    monkeypatch.setattr(widget_module, "datetime", FixedClock)
     config = Config()
     account = BrowserAccount(id="openai_api-work", kind="openai_api")
     account.colors.green_color = "#178844"
@@ -159,19 +166,58 @@ def test_openai_limit_takes_priority_and_drives_both_displays(qtbot, refresh):
     qtbot.addWidget(widget)
     widget.update_snapshot(snapshot, "OpenAI API (Work)")
     tile = widget._tiles[snapshot.provider]
-    today, month = tile._rows
-    assert today.label.text() == "Today $2.00"
-    assert today.bar.isHidden()
-    assert month.label.text() == "Month to date $37.00 / $100.00"
+    summary, month = tile._rows
+    assert summary.label.text() == "Org limit"
+    assert summary.reset.text() == "Today $2.00 · Month $37.00"
+    assert summary.bar.isHidden()
+    assert month.label.text() == "Month ($37.00/$100.00)"
     assert month.pct.text() == "37%"
+    assert month.reset.text() == "17.0d"
+    assert month.reset.toolTip() == "2027-01-01 00:00 UTC"
+    pace = 100 * (NOW.timestamp() - MONTH) / timedelta(days=31).total_seconds()
+    assert month.bar._pace_pct == pytest.approx(pace)
     progress = month.bar.findChild(QProgressBar)
     assert progress.value() == 37
     assert "#178844" in progress.styleSheet()
-    assert tile.status.text() == "OpenAI limit"
+    assert tile.status.text() == ""
     chip = widget._summary_chip(snapshot.provider)
     qtbot.addWidget(chip)
     assert chip.text() == "OpenAI API 37%"
-    assert "OpenAI limit" in chip.toolTip()
+    assert chip._pace_pct == pytest.approx(pace)
+    assert "Time elapsed: 45%" in chip.toolTip()
+
+
+@pytest.mark.parametrize(("year", "month", "days"), [
+    (2027, 2, 28),
+    (2028, 2, 29),
+    (2027, 4, 30),
+    (2027, 12, 31),
+])
+def test_openai_pace_window_matches_calendar_month(year, month, days):
+    start = datetime(year, month, 1, tzinfo=timezone.utc)
+    _, gauge = openai_api._spend_metrics(
+        Decimal(0), Decimal(0), 2500, 0,
+        now=start + timedelta(days=5), limit_issue=None,
+    )
+    assert gauge.resets_at == start + timedelta(days=days)
+    assert gauge.window == timedelta(days=days)
+
+
+def test_openai_zero_spend_schedules_reset_without_tracking_dollar_labels(
+    refresh, monkeypatch, tmp_path,
+):
+    monkeypatch.setattr(app, "datetime", FixedClock)
+    snapshot = refresh(
+        response=_response({"data": [], "has_more": False}), limit_response=_limit_response(),
+    )
+    application = SimpleNamespace(_snapshots={snapshot.provider: snapshot})
+    next_refresh = app.App._earliest_reset_refresh_time(application)
+    assert next_refresh == datetime(
+        2027, 1, 1, 0, 1, tzinfo=timezone.utc,
+    ).astimezone().replace(tzinfo=None)
+    history = HistoryStore(tmp_path)
+    history.record_snapshot(snapshot)
+    assert history.current_records() == []
 
 
 @pytest.mark.parametrize("limit_response", [
@@ -190,29 +236,29 @@ def test_limit_failure_preserves_spend_and_uses_optional_fallback(refresh, limit
     )
     assert snapshot.status == SnapshotStatus.OK
     assert snapshot.error is None
-    assert snapshot.metrics[0].label == "Today $22.00"
-    month = snapshot.metrics[1]
-    assert "Organization limit unavailable" in month.note
+    summary = snapshot.metrics[0]
+    assert "Today $22.00 · Month $22.00" in summary.label
+    assert "Organization limit unavailable" in summary.note
     if budget:
-        assert month.label == "Month to date $22.00 / $20.00"
+        month = snapshot.metrics[1]
+        assert summary.label.startswith("Manual budget · ")
+        assert month.label == "Month ($22.00/$20.00)"
         assert month.percent_used == 110
-        assert snapshot.metrics[2].label == "Manual budget"
-        assert snapshot.metrics[2].in_header
-        assert snapshot.metrics[3].label == "Organization limit unavailable"
+        assert month.window == timedelta(days=31)
+        assert snapshot.metrics[2].label == "Organization limit unavailable"
     else:
-        assert len(snapshot.metrics) == 2
-        assert month.label == "Month to date $22.00"
-        assert month.percent_used is None
+        assert len(snapshot.metrics) == 1
+        assert summary.percent_used is None
 
 
 def test_missing_limit_uses_manual_budget_without_error_note(refresh):
     snapshot = refresh(
         response=_response({"data": [], "has_more": False}), budget=1234,
     )
-    assert snapshot.metrics[1].label == "Month to date $0.00 / $12.34"
+    assert snapshot.metrics[0].label == "Manual budget · Today $0.00 · Month $0.00"
+    assert snapshot.metrics[1].label == "Month ($0.00/$12.34)"
     assert snapshot.metrics[1].percent_used == 0
-    assert snapshot.metrics[2].label == "Manual budget"
-    assert len(snapshot.metrics) == 3
+    assert len(snapshot.metrics) == 2
     assert "Organization limit unavailable" not in snapshot.metrics[1].note
 
 
@@ -224,11 +270,11 @@ def test_limit_forbidden_explains_read_permission_without_hiding_costs(qtbot, re
         budget=budget,
     )
     assert snapshot.status == SnapshotStatus.OK
-    assert snapshot.metrics[0].label == "Today $10.00"
+    assert "Today $10.00 · Month $10.00" in snapshot.metrics[0].label
     assert snapshot.metrics[1].percent_used == (50 if budget else None)
-    assert "HTTP 403" in snapshot.metrics[1].note
-    assert "Set Organization Administration to Read" in snapshot.metrics[1].note
-    assert "private request details" not in snapshot.metrics[1].note
+    assert "HTTP 403" in snapshot.metrics[0].note
+    assert "Set Organization Administration to Read" in snapshot.metrics[0].note
+    assert "private request details" not in snapshot.metrics[0].note
     assert snapshot.metrics[-1].label == (
         "Limit access denied · Organization Administration → Read"
     )

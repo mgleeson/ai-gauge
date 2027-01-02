@@ -535,10 +535,15 @@ class App(QObject):
             for metric in snap.metrics:
                 if metric.resets_at is None:
                     continue
-                if (metric.percent_used or 0) <= 0:
-                    # An unused metric resetting changes nothing visible.
+                # The OpenAI month marker resets even at zero spend.
+                if (
+                    (metric.percent_used or 0) <= 0
+                    and account_family(snap.provider) != "openai_api"
+                ):
                     continue
                 target = metric.resets_at + grace
+                if target.tzinfo is not None:
+                    target = target.astimezone().replace(tzinfo=None)
                 if target <= now:
                     continue
                 if earliest is None or target < earliest:
@@ -720,7 +725,10 @@ class App(QObject):
                 lines.append(f"{display_name}: error")
                 continue
             if account_family(name) == "openai_api":
-                lines.extend(f"{display_name} {metric.label}" for metric in snap.metrics)
+                lines.extend(
+                    f"{display_name} {metric.label.removeprefix(' · ')}"
+                    for metric in snap.metrics
+                )
                 continue
             for m in snap.metrics:
                 if m.percent_used is None:

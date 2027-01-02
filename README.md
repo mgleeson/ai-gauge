@@ -91,7 +91,9 @@ Use **Add another** for a second organization with its own key. Each tile shows
 the organization's reported spend for today and month to date in USD, using UTC.
 The monthly bar uses the organization's configured hard spend limit when
 available. You can set a **Fallback monthly budget** in AI Gauge and customize
-the bar's thresholds and colors with **Colors…**. The fallback applies when
+the bar's thresholds and colors with **Colors…**. The marker shows how much
+of the UTC calendar month has elapsed, and the countdown shows time until
+the next UTC month. The fallback applies when
 there is no configured hard limit or when the limit lookup fails. If the tile
 says **Limit access denied**, check **Organization Administration → Read**
 on the Admin key. Compare totals with the same organization and dates in **Analytics → Spend**.
